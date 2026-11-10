@@ -22,7 +22,17 @@ set -Eeuo pipefail
 #   APP=realtime-translator
 #   WS_PATH=/Workspace/Users/<your-user>/realtime-translator
 #   SECRET_SCOPE=realtime-translator   # optional; this is the default
+#   SP_CLIENT_ID=<application id>      # optional; see "Databricks authentication" below
+#   SP_KEYCHAIN_SERVICE=realtime-translator-heal-sp   # optional; this is the default
 #   on_failure() { ...; }             # optional; called with a one-line message
+#
+# Databricks authentication: with SP_CLIENT_ID set, every databricks call uses
+# OAuth M2M as that service principal, with the secret read from the macOS login
+# keychain (generic password, service $SP_KEYCHAIN_SERVICE, account
+# $SP_CLIENT_ID), so no U2M login has to stay fresh. The SP needs CAN_MANAGE on
+# the app, WRITE on the secret scope and CAN_READ on WS_PATH. If the WebSocket
+# check fails as the SP, it is retried once with the U2M login of PROFILE.
+# Without SP_CLIENT_ID, PROFILE's own login is used throughout.
 #
 # Logs go to stdout. A run that finds another run's lock exits quietly.
 #
@@ -80,6 +90,29 @@ source "$SCRIPT_DIR/deploy.local"
 : "${PROFILE:?set PROFILE in infra/deploy.local}" "${APP:?set APP}" "${WS_PATH:?set WS_PATH}"
 SECRET_SCOPE="${SECRET_SCOPE:-realtime-translator}"
 
+STEP="read the service principal secret from the keychain"
+if [[ -n "${SP_CLIENT_ID:-}" ]]; then
+  # Read the host from the config file, not the CLI, which would need a fresh login.
+  DATABRICKS_HOST="$(python3 -c 'import configparser, os, sys
+c = configparser.ConfigParser(); c.read(os.path.expanduser("~/.databrickscfg"))
+print(c[sys.argv[1]]["host"])' "$PROFILE")"
+  DATABRICKS_CLIENT_SECRET="$(security find-generic-password \
+    -s "${SP_KEYCHAIN_SERVICE:-realtime-translator-heal-sp}" -a "$SP_CLIENT_ID" -w)"
+  DATABRICKS_CLIENT_ID="$SP_CLIENT_ID"
+  DATABRICKS_AUTH_TYPE="oauth-m2m"
+  export DATABRICKS_HOST DATABRICKS_CLIENT_ID DATABRICKS_CLIENT_SECRET DATABRICKS_AUTH_TYPE
+  unset DATABRICKS_CONFIG_PROFILE
+fi
+
+# Every databricks call goes through here: the SP from the environment, or PROFILE.
+dbx() {
+  if [[ -n "${SP_CLIENT_ID:-}" ]]; then
+    databricks "$@"
+  else
+    databricks "$@" -p "$PROFILE"
+  fi
+}
+
 mkdir -p "$STATE_DIR"
 LOCK="$STATE_DIR/heal.lock"
 if ! mkdir "$LOCK" 2>/dev/null; then
@@ -111,7 +144,7 @@ find_account() {
 }
 
 app_field() {  # app_field <python expression over d>
-  databricks apps get "$APP" -p "$PROFILE" -o json |
+  dbx apps get "$APP" -o json |
     python3 -c "import json, sys; d = json.load(sys.stdin); print($1)"
 }
 
@@ -159,18 +192,25 @@ else
 fi
 
 STEP="update the Databricks secrets"
-databricks secrets put-secret "$SECRET_SCOPE" azure-openai-endpoint \
-  --string-value "$AZURE_OPENAI_ENDPOINT" -p "$PROFILE"
-databricks secrets put-secret "$SECRET_SCOPE" azure-openai-api-key \
-  --string-value "$AZURE_OPENAI_API_KEY" -p "$PROFILE"
+dbx secrets put-secret "$SECRET_SCOPE" azure-openai-endpoint \
+  --string-value "$AZURE_OPENAI_ENDPOINT"
+dbx secrets put-secret "$SECRET_SCOPE" azure-openai-api-key \
+  --string-value "$AZURE_OPENAI_API_KEY"
 
 STEP="databricks apps deploy"
 # A stop/start keeps the old secret values; only a deploy picks up the new ones.
-databricks apps deploy "$APP" --source-code-path "$WS_PATH" -p "$PROFILE" -o json >/dev/null
+dbx apps deploy "$APP" --source-code-path "$WS_PATH" -o json >/dev/null
 
 STEP="verify the app WebSocket"
 app_url="$(app_field 'd["url"]')"
-"$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/check-app-ws.py" --profile "$PROFILE" --url "$app_url"
+check_ws() { "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/check-app-ws.py" --url "$app_url" "$@"; }
+if [[ -n "${SP_CLIENT_ID:-}" ]]; then
+  # The SP token comes from the environment; fall back to the U2M login if the
+  # Apps proxy does not accept it.
+  check_ws || { log "WS check as the SP failed; retrying with the login of $PROFILE"; check_ws --profile "$PROFILE"; }
+else
+  check_ws --profile "$PROFILE"
+fi
 
 rm -f "$PENDING"
 log "rebuilt: $AZURE_OPENAI_ENDPOINT"
