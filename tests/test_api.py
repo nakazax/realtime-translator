@@ -158,66 +158,13 @@ def test_ws_proxy_rejects_bad_language(client, fake_azure):
         assert message["code"] == 4400
 
 
-def test_compose_streams_translated_chunks(client, monkeypatch):
+def test_assist_streams_suggestions_with_focus_and_note(client, monkeypatch):
     captured = {}
 
-    def fake_stream(text, endpoint, profile="", transcript=None, brief=""):
-        captured["args"] = (text, endpoint, profile)
-        captured["context"] = (transcript, brief)
-        return iter(["May I ", "ask a ", "question?"])
-
-    monkeypatch.setattr("server.main.stream_compose_text", fake_stream)
-    response = client.post("/api/compose", json={"text": "質問してもいいですか"})
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/plain")
-    assert response.text == "May I ask a question?"
-    assert captured["args"][0] == "質問してもいいですか"
-    assert captured["context"] == ([], "")
-
-
-def test_compose_passes_conversation_context(client, monkeypatch):
-    captured = {}
-
-    def fake_stream(text, endpoint, profile="", transcript=None, brief=""):
-        captured["context"] = (transcript, brief)
-        return iter(["ok"])
-
-    monkeypatch.setattr("server.main.stream_compose_text", fake_stream)
-    response = client.post(
-        "/api/compose",
-        json={
-            "text": "来週送ります",
-            "transcript": [{"time": "10:00:01", "text": "Can you share the deck?"}],
-            "brief": "Lakehouse migration kickoff",
-        },
-    )
-    assert response.status_code == 200
-    assert captured["context"] == (
-        [{"time": "10:00:01", "text": "Can you share the deck?"}],
-        "Lakehouse migration kickoff",
-    )
-
-
-def test_compose_rejects_blank_text(client):
-    assert client.post("/api/compose", json={"text": ""}).status_code == 422
-    assert client.post("/api/compose", json={"text": "   "}).status_code == 400
-
-
-def test_compose_maps_connect_failure_to_502(client, monkeypatch):
-    def boom(text, endpoint, profile="", transcript=None, brief=""):
-        raise RuntimeError("endpoint unavailable")
-
-    monkeypatch.setattr("server.main.stream_compose_text", boom)
-    response = client.post("/api/compose", json={"text": "テスト"})
-    assert response.status_code == 502
-    assert response.json()["detail"] == "Translation request failed."
-
-
-def test_assist_streams_suggestions_with_assist_endpoint(client, monkeypatch):
-    captured = {}
-
-    def fake_stream(mode, transcript, brief, endpoint, profile=""):
-        captured["args"] = (mode, transcript, brief, endpoint)
+    def fake_stream(mode, transcript, brief, endpoint, profile="", focus=None, draft=""):
+        captured.update(
+            mode=mode, transcript=transcript, brief=brief, endpoint=endpoint, focus=focus, draft=draft
+        )
         return iter(["Sure, ", "next week.\n（はい、来週に。）"])
 
     monkeypatch.setattr("server.main.stream_assist_text", fake_stream)
@@ -229,22 +176,31 @@ def test_assist_streams_suggestions_with_assist_endpoint(client, monkeypatch):
                 {"time": "10:00:01", "text": "When can you share it?"},
                 {"time": "10:00:05", "text": "   "},
             ],
+            "focus": [{"time": "10:00:01", "text": "いつ共有できますか？", "kind": "translated"}],
+            "draft": "来週なら出せる",
         },
     )
     assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
     assert response.text == "Sure, next week.\n（はい、来週に。）"
-    mode, transcript, brief, endpoint = captured["args"]
-    assert mode == "answer"
-    assert transcript == [{"time": "10:00:01", "text": "When can you share it?"}]
-    assert brief == ""
-    assert endpoint == get_settings().assist_serving_endpoint
+    assert captured["mode"] == "answer"
+    assert captured["transcript"] == [{"time": "10:00:01", "text": "When can you share it?"}]
+    assert captured["focus"] == [
+        {"time": "10:00:01", "text": "いつ共有できますか？", "kind": "translated"}
+    ]
+    assert captured["draft"] == "来週なら出せる"
+    assert captured["endpoint"] == get_settings().assist_serving_endpoint
 
 
-def test_assist_needs_subtitles_or_brief(client, monkeypatch):
+def test_assist_needs_something_to_work_from(client, monkeypatch):
     monkeypatch.setattr("server.main.stream_assist_text", lambda *a, **k: iter(["x"]))
     assert client.post("/api/assist", json={"mode": "ask"}).status_code == 400
+    assert client.post("/api/assist", json={"mode": "ask", "draft": "  "}).status_code == 400
+    assert client.post("/api/assist", json={"mode": "ask", "draft": "値段を聞きたい"}).status_code == 200
     assert client.post("/api/assist", json={"mode": "ask", "brief": "Pricing call"}).status_code == 200
     assert client.post("/api/assist", json={"mode": "other", "brief": "x"}).status_code == 422
+    bad_kind = {"mode": "ask", "focus": [{"text": "x", "kind": "echo"}]}
+    assert client.post("/api/assist", json=bad_kind).status_code == 422
 
 
 def test_assist_maps_connect_failure_to_502(client, monkeypatch):

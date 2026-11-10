@@ -13,12 +13,10 @@ class Settings(BaseSettings):
     azure_openai_whisper_deployment: str = "gpt-realtime-whisper"
     azure_openai_translate_deployment: str = "gpt-realtime-translate"
     default_target_language: str = "ja"
-    # Compose box: Databricks pay-per-token chat endpoint for typed ja->en.
-    compose_serving_endpoint: str = "databricks-claude-haiku-4-5"
-    # Assist buttons (answer / question suggestions): a stronger model, slower is acceptable.
+    # Answer / question suggestions: Databricks pay-per-token chat endpoint.
     assist_serving_endpoint: str = "databricks-claude-sonnet-5-5"
     # Local development only; on Databricks Apps the SP credentials are ambient.
-    compose_profile: str = ""
+    assist_profile: str = ""
     # Test/debug override; when set, used verbatim instead of the derived Azure URL.
     azure_realtime_ws_url: str = ""
 

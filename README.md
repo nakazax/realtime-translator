@@ -31,12 +31,12 @@ Browser ──(same-origin WS /api/ws?target=ja)──> FastAPI ──(WS + api-
   (en→en, ja→ja) are detected, hidden, and never read aloud
 - **History**: subtitles survive Stop/Start (with a divider); Clear wipes,
   Export downloads an Excel-ready CSV
-- **Compose box**: draft in Japanese, get natural spoken English via the
-  Databricks Foundation Model API (streaming); recent subtitles inform the wording
-- **Answer / question suggestions**: from the last 5 minutes of subtitles
-  (source lines only) and an optional meeting brief kept in the browser, suggests
-  how to answer the other side's question or what to ask next, as English you can
-  say as is plus a Japanese gloss. Subtitles have no speaker identity, so English
+- **Answer & ask**: click subtitle paragraphs (source or translation) to point
+  at what you want to answer or ask about, optionally jot in Japanese what you
+  want to say, and get 2-3 lines of English you can say as is, each with a
+  Japanese gloss (Databricks Foundation Model API, streaming). The last 5 minutes
+  of subtitles (source lines only) and an optional meeting brief kept in the
+  browser go along for context. Subtitles have no speaker identity, so English
   lines are treated as the other side and Japanese lines as you
 
 ## Setup
@@ -56,16 +56,14 @@ redeploy if the Databricks App is live; see the deployment section).
 
 ```bash
 uv venv && uv pip install -e ".[dev]"
-COMPOSE_PROFILE=<databricks-cli-profile> .venv/bin/python -m server   # http://localhost:8000
+ASSIST_PROFILE=<databricks-cli-profile> .venv/bin/python -m server   # http://localhost:8000
 ```
 
-`COMPOSE_PROFILE` names the Databricks CLI profile used by the compose box
-(`/api/compose`, Foundation Model API). It is only needed locally; on
+`ASSIST_PROFILE` names the Databricks CLI profile used by the answer & ask
+buttons (`/api/assist`, Foundation Model API). It is only needed locally; on
 Databricks Apps the service principal credentials are ambient. The endpoint
-defaults to `databricks-claude-haiku-4-5` (override with
-`COMPOSE_SERVING_ENDPOINT`). The suggestion buttons (`/api/assist`) use
-`databricks-claude-sonnet-5-5` (override with `ASSIST_SERVING_ENDPOINT`, also set
-in `app.yaml`).
+defaults to `databricks-claude-sonnet-5-5` (override with
+`ASSIST_SERVING_ENDPOINT`, also set in `app.yaml`).
 
 Manual test: open `scripts/fixtures/source.html` in another tab (it loops an
 English speech sample), click "Choose tab to start translating", pick that
@@ -105,7 +103,6 @@ databricks secrets put-secret realtime-translator azure-openai-api-key \
 databricks apps create -p $PROFILE --json '{"name":"'$APP'","resources":[
   {"name":"azure-openai-api-key","secret":{"scope":"realtime-translator","key":"azure-openai-api-key","permission":"READ"}},
   {"name":"azure-openai-endpoint","secret":{"scope":"realtime-translator","key":"azure-openai-endpoint","permission":"READ"}},
-  {"name":"compose-endpoint","serving_endpoint":{"name":"databricks-claude-haiku-4-5","permission":"CAN_QUERY"}},
   {"name":"assist-endpoint","serving_endpoint":{"name":"databricks-claude-sonnet-5-5","permission":"CAN_QUERY"}}]}'
 
 # Every release (sync respects .gitignore, so .env/.venv stay local)
@@ -113,9 +110,8 @@ databricks sync . $WS_PATH -p $PROFILE
 databricks apps deploy $APP --source-code-path $WS_PATH -p $PROFILE
 ```
 
-The `compose-endpoint` and `assist-endpoint` resources grant the app's service
-principal CAN_QUERY on the Foundation Model API endpoints used by the compose box
-and the suggestion buttons.
+The `assist-endpoint` resource grants the app's service principal CAN_QUERY on
+the Foundation Model API endpoint used by the answer & ask buttons.
 
 After recreating the Azure resource, re-run the two `put-secret` commands
 with the new `.env` values, then deploy again. `app.yaml` needs no edits.
@@ -153,9 +149,9 @@ prompts (inputs) and completions (outputs) are not available to OpenAI, are
 not used to train foundation models, and that the models are stateless (no
 prompts or completions are stored in the model); samples may be stored for
 abuse-monitoring review unless the subscription is approved for modified
-monitoring. Compose-box text, and the recent subtitles and meeting brief sent
-with the compose and suggestion requests, go to the Databricks workspace's
-Foundation Model API instead of Azure. See
+monitoring. What the answer & ask buttons send (the clicked paragraphs, your
+note, the recent subtitles and the meeting brief) goes to the Databricks
+workspace's Foundation Model API instead of Azure. See
 [Data, privacy, and security for Foundry Models sold by Azure](https://learn.microsoft.com/azure/foundry/responsible-ai/openai/data-privacy)
 for the current terms.
 
@@ -163,7 +159,7 @@ for the current terms.
 
 | Path | Purpose |
 |---|---|
-| `server/` | FastAPI backend: static serving, `/api/config`, `/api/ws` proxy, `/api/compose`, `/api/assist` |
+| `server/` | FastAPI backend: static serving, `/api/config`, `/api/ws` proxy, `/api/assist` |
 | `client/` | Vanilla JS frontend (no build step), ported from the OpenAI demo |
 | `infra/setup.sh` | Azure resource + model deployment provisioning |
 | `infra/heal.sh` | Rebuild + redeploy when a cleanup job deleted the Azure resource |

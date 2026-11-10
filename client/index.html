@@ -209,42 +209,40 @@
       <button id="pauseButton" type="button" class="pause-toggle" hidden
               data-tip="音声の取り込みを一時停止 / スペースキーでも切替">⏸</button>
 
-      <details class="drawer" id="composeDrawer" open>
-        <summary>発言を組み立てる / Compose in English</summary>
-        <div class="compose">
-          <div class="compose-grid">
+      <details class="drawer" id="assistDrawer" open>
+        <summary>答え方と質問 / Answer &amp; ask</summary>
+        <div class="assist">
+          <div class="assist-focus" id="assistFocus">
+            <p class="assist-hint" id="assistFocusHint">
+              字幕の段落をクリックすると、その発言について答え方や質問を考えます (原文でも訳文でも可、複数選べます)。
+              選ばなければ直近の流れから考えます。
+            </p>
+            <ul class="assist-focus-list" id="assistFocusList" hidden></ul>
+            <button id="assistFocusClear" type="button" class="secondary" hidden>選択を外す</button>
+          </div>
+          <textarea
+            id="assistDraft"
+            rows="2"
+            maxlength="4000"
+            placeholder="言いたいこと・聞きたいことを日本語で (任意)。例: 来週なら出せる / 移行期間の根拠を聞きたい"
+          ></textarea>
+          <div class="assist-actions">
+            <button id="assistAnswer" type="button"
+                    data-tip="選んだ質問への答え方を英語で (メモがあればその内容で)">💬 答え方 / Answer</button>
+            <button id="assistAsk" type="button"
+                    data-tip="選んだ点について聞く質問を英語で (メモがあればその内容で)">❓ 質問 / Ask</button>
+            <button id="assistCopy" type="button" class="secondary" hidden>Copy</button>
+          </div>
+          <p id="assistResult" class="assist-result" aria-live="polite"></p>
+          <details class="assist-brief" id="assistBriefDrawer">
+            <summary>会議の前提 / Meeting brief</summary>
             <textarea
-              id="composeInput"
+              id="meetingBrief"
               rows="3"
-              placeholder="会議で言いたいことを日本語で書く (Cmd/Ctrl+Enterで翻訳)"
+              maxlength="4000"
+              placeholder="議題、自分の立場、相手、扱う製品など。答え方と質問の参考にします (このブラウザにだけ保存)"
             ></textarea>
-            <p id="composeResult" class="compose-result" aria-live="polite"></p>
-          </div>
-          <div class="compose-actions">
-            <button id="composeButton" type="button">→ English</button>
-            <button id="composeCopy" type="button" class="secondary" hidden>
-              Copy
-            </button>
-          </div>
-          <div class="assist">
-            <div class="compose-actions">
-              <button id="assistAnswer" type="button"
-                      data-tip="直近5分の字幕から、相手の質問への答え方を提案">💬 答え方 / How to answer</button>
-              <button id="assistAsk" type="button"
-                      data-tip="直近5分の字幕から、次にするとよい質問を提案">❓ 質問 / What to ask</button>
-              <button id="assistCopy" type="button" class="secondary" hidden>Copy</button>
-            </div>
-            <p id="assistResult" class="compose-result assist-result" aria-live="polite"></p>
-            <details class="assist-brief" id="assistBriefDrawer">
-              <summary>会議の前提 / Meeting brief</summary>
-              <textarea
-                id="meetingBrief"
-                rows="3"
-                maxlength="4000"
-                placeholder="議題、自分の立場、相手、扱う製品など。提案と翻訳の参考にします (このブラウザにだけ保存)"
-              ></textarea>
-            </details>
-          </div>
+          </details>
         </div>
       </details>
 
@@ -295,16 +293,13 @@
               そのままなので再開は瞬時です。停止中はマイクレベルメーターだけ動き続けます。
             </li>
             <li>
-              <strong>発言を組み立てる</strong> 自分が英語で質問・コメントしたいときの下書き用。
-              日本語を書いて「→ English」を押すと自然な話し言葉の英語になります
-              (Cmd/Ctrl+Enterでも翻訳)。Copyでクリップボードへ。翻訳セッションとは独立に
-              いつでも使えます。字幕があれば直近のやりとりも踏まえて訳します。
-            </li>
-            <li>
-              <strong>答え方 / 質問</strong> 直近5分の字幕 (原文のみ) と「会議の前提」をもとに、
-              相手の質問への答え方や、次にするとよい質問を、そのまま言える英文と日本語の意味で
-              2〜3案出します。字幕に話者の区別はないので、英語の発言を相手、日本語の発言を自分とみなします。
-              「会議の前提」には議題や自分の立場を書いておくと案が具体的になります (このブラウザにだけ保存)。
+              <strong>答え方と質問</strong> 字幕の段落をクリックして「この発言」を指し示し
+              (原文でも訳文でも可、もう一度クリックで外す)、<em>💬 答え方</em> か <em>❓ 質問</em> を押すと、
+              そのまま言える英文と日本語の意味で2〜3案出します。日本語で「言いたいこと・聞きたいこと」を
+              書いておくと、その中身を流れに合った英語にします (例: 来週なら出せる / 移行期間の根拠を聞きたい)。
+              直近5分の字幕 (原文のみ) と「会議の前提」も一緒に送ります。字幕に話者の区別はないので、
+              英語の発言を相手、日本語の発言を自分とみなします。「会議の前提」には議題や自分の立場を
+              書いておくと案が具体的になります (このブラウザにだけ保存)。
             </li>
             <li>
               <strong>字幕の履歴</strong> Stop→Startしても字幕は消えません (区切り線が入ります)。
@@ -330,7 +325,7 @@
               内容を記録しません)。字幕と音声はこのブラウザ内にのみあり、ページを閉じると
               消えます (Exportした場合を除く)。音声はAzure OpenAIがリアルタイムに処理し、
               Microsoftは入力・出力をモデルの学習に使わないことを明記しています。
-              「発言を組み立てる」の文章と、答え方・質問のために送る直近の字幕と会議の前提は、
+              答え方と質問のために送る段落、メモ、直近の字幕、会議の前提は、
               Databricksワークスペースの基盤モデルAPIで処理されます。Azure側の取り扱いの詳細は
               <a
                 href="https://learn.microsoft.com/azure/foundry/responsible-ai/openai/data-privacy"

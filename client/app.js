@@ -52,14 +52,14 @@ const mixControl = document.querySelector("#mixControl");
 const mixValue = document.querySelector("#mixValue");
 const originalMixLabel = document.querySelector("#originalMixLabel");
 const translatedMixLabel = document.querySelector("#translatedMixLabel");
-const composeInput = document.querySelector("#composeInput");
-const composeButton = document.querySelector("#composeButton");
-const composeResult = document.querySelector("#composeResult");
-const composeCopy = document.querySelector("#composeCopy");
 const assistAnswer = document.querySelector("#assistAnswer");
 const assistAsk = document.querySelector("#assistAsk");
 const assistResult = document.querySelector("#assistResult");
 const assistCopy = document.querySelector("#assistCopy");
+const assistDraft = document.querySelector("#assistDraft");
+const assistFocusHint = document.querySelector("#assistFocusHint");
+const assistFocusList = document.querySelector("#assistFocusList");
+const assistFocusClear = document.querySelector("#assistFocusClear");
 const meetingBrief = document.querySelector("#meetingBrief");
 const assistBriefDrawer = document.querySelector("#assistBriefDrawer");
 const statusDot = document.querySelector("#statusDot");
@@ -564,10 +564,10 @@ for (const option of captureMode.options) {
 }
 captureMode.value = resolveCaptureMode(captureMode.value, captureAvailability);
 
-// On a phone the compose drawer would push the transcripts below the fold;
-// it stays one tap away.
+// On a phone the answer & ask drawer would push the transcripts below the
+// fold; it stays one tap away.
 if (matchMedia("(max-width: 600px)").matches) {
-  document.querySelector("#composeDrawer").open = false;
+  document.querySelector("#assistDrawer").open = false;
 }
 
 applyAudioMix();
@@ -648,20 +648,8 @@ exportCsvButton.addEventListener("click", () => {
   exportTranscript();
 });
 
-// ----- compose box (typed ja -> spoken-style en via /api/compose) -----
+// ----- answer & ask (suggestions via /api/assist) -----
 
-composeButton.addEventListener("click", () => {
-  void composeTranslate();
-});
-
-composeInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-    event.preventDefault();
-    void composeTranslate();
-  }
-});
-
-bindCopyButton(composeCopy, composeResult, "compose.copy");
 bindCopyButton(assistCopy, assistResult, "assist.copy");
 
 function bindCopyButton(button, source, logName) {
@@ -696,12 +684,85 @@ meetingBrief.addEventListener("input", () => {
   }
 });
 
-// Recent source-language subtitles plus the brief, for /api/compose and /api/assist.
-function conversationContext() {
-  return {
-    transcript: recentOriginals(collectTranscriptRows()),
-    brief: meetingBrief.value.trim(),
-  };
+// Focus: paragraphs the user clicked to say "this is the point". Original or
+// translated, from either column; clicking again removes it.
+const MAX_FOCUS = 5;
+let focusedSegments = [];
+
+for (const column of Object.values(columns)) {
+  column.element.addEventListener("click", (event) => {
+    const segmentEl = event.target.closest(".segment");
+    if (
+      !segmentEl ||
+      segmentEl.classList.contains("divider") ||
+      event.target.closest("button") ||
+      // dragging to select text should not toggle the paragraph
+      String(window.getSelection?.() ?? "").length > 0
+    ) {
+      return;
+    }
+    toggleFocus(segmentEl);
+  });
+}
+
+assistFocusClear.addEventListener("click", () => {
+  clearFocus();
+});
+
+function toggleFocus(segmentEl) {
+  if (focusedSegments.includes(segmentEl)) {
+    focusedSegments = focusedSegments.filter((el) => el !== segmentEl);
+    segmentEl.classList.remove("focused");
+  } else {
+    focusedSegments.push(segmentEl);
+    segmentEl.classList.add("focused");
+    while (focusedSegments.length > MAX_FOCUS) {
+      focusedSegments.shift().classList.remove("focused");
+    }
+  }
+  renderFocus();
+}
+
+function clearFocus() {
+  for (const el of focusedSegments) {
+    el.classList.remove("focused");
+  }
+  focusedSegments = [];
+  renderFocus();
+}
+
+function renderFocus() {
+  // Paragraphs removed by Clear (or cleaned up as echoes) drop out here.
+  focusedSegments = focusedSegments.filter((el) => el.isConnected);
+  const items = focusLines();
+  assistFocusList.replaceChildren(
+    ...items.map((line) => {
+      const li = document.createElement("li");
+      const label = line.kind === "translated" ? "訳" : "原文";
+      li.textContent = `${line.time} ${label}: ${line.text}`;
+      return li;
+    }),
+  );
+  assistFocusList.hidden = items.length === 0;
+  assistFocusClear.hidden = items.length === 0;
+  assistFocusHint.hidden = items.length > 0;
+}
+
+// Read at request time: a paragraph may still have been growing when clicked.
+function focusLines() {
+  return focusedSegments
+    .map((el) => {
+      const ts = Number(el.dataset.ts ?? 0);
+      return {
+        ts,
+        time: ts ? new Date(ts).toTimeString().slice(0, 8) : "",
+        text: segmentText(el).trim().slice(0, 2000),
+        kind: el.dataset.kind === "translated" ? "translated" : "original",
+      };
+    })
+    .filter((line) => line.text)
+    .sort((a, b) => a.ts - b.ts)
+    .map(({ ts, ...line }) => line);
 }
 
 // POST JSON and render the streamed plain-text answer into `target` as it arrives.
@@ -728,31 +789,6 @@ async function streamTextInto(url, payload, target) {
   target.textContent += decoder.decode();
 }
 
-async function composeTranslate() {
-  const text = composeInput.value.trim();
-  if (!text || composeButton.disabled) {
-    return;
-  }
-  composeButton.disabled = true;
-  composeButton.textContent = "Translating…";
-  composeResult.classList.remove("error");
-  composeCopy.hidden = true;
-  try {
-    await streamTextInto("/api/compose", { text, ...conversationContext() }, composeResult);
-    composeCopy.hidden = composeResult.textContent.length === 0;
-  } catch (error) {
-    composeResult.textContent = error.message;
-    composeResult.classList.add("error");
-    composeCopy.hidden = true;
-    logEvent("compose", error.message);
-  } finally {
-    composeButton.disabled = false;
-    composeButton.textContent = "→ English";
-  }
-}
-
-// ----- assist (answer / question suggestions via /api/assist) -----
-
 const ASSIST_BUTTONS = [
   { button: assistAnswer, mode: "answer" },
   { button: assistAsk, mode: "ask" },
@@ -768,10 +804,17 @@ async function requestAssist(mode, button) {
   if (ASSIST_BUTTONS.some((entry) => entry.button.disabled)) {
     return;
   }
-  const context = conversationContext();
-  if (context.transcript.length === 0 && !context.brief) {
+  renderFocus();
+  const payload = {
+    mode,
+    transcript: recentOriginals(collectTranscriptRows()),
+    brief: meetingBrief.value.trim(),
+    focus: focusLines(),
+    draft: assistDraft.value.trim(),
+  };
+  if (!payload.transcript.length && !payload.focus.length && !payload.brief && !payload.draft) {
     assistResult.textContent =
-      "まだ字幕がありません。会話が始まってから押すか、「会議の前提」を書いてください。";
+      "まだ字幕がありません。会話が始まってから押すか、言いたいことや「会議の前提」を書いてください。";
     assistResult.classList.add("error");
     assistCopy.hidden = true;
     return;
@@ -785,7 +828,7 @@ async function requestAssist(mode, button) {
   assistResult.textContent = "…";
   assistCopy.hidden = true;
   try {
-    await streamTextInto("/api/assist", { mode, ...context }, assistResult);
+    await streamTextInto("/api/assist", payload, assistResult);
     assistCopy.hidden = assistResult.textContent.length === 0;
   } catch (error) {
     assistResult.textContent = error.message;
@@ -1480,6 +1523,7 @@ function createTranscriptColumn({ element, title, badge, muteButton, speakAllBut
 
 function clearTranscripts() {
   stopManualPlayback();
+  clearFocus();
   segmentAudio.clear();
   segmentAudioOrder.length = 0;
   for (const column of Object.values(columns)) {
@@ -1498,9 +1542,7 @@ function collectTranscriptRows() {
       if (el.classList.contains("divider")) {
         continue;
       }
-      const text = (
-        el.firstChild instanceof Text ? el.firstChild.data : el.textContent
-      ).trim();
+      const text = segmentText(el).trim();
       if (!text) {
         continue;
       }

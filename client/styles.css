@@ -483,22 +483,18 @@ body.subtitle-mode .speak-button.playing {
   background: #2c1d15;
 }
 
-/* ----- compose box ----- */
+/* ----- answer & ask ----- */
 
-.compose {
+.assist {
   display: grid;
   gap: 10px;
   padding: 0 14px 14px;
 }
 
-.compose-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-
-.compose textarea {
-  min-height: 88px;
+.assist textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 60px;
   padding: 10px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -510,41 +506,59 @@ body.subtitle-mode .speak-button.playing {
   resize: vertical;
 }
 
-.compose-result {
+.assist-hint {
   margin: 0;
-  min-height: 88px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.assist-focus {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.assist-focus-list {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assist-focus-list li {
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel-soft);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.assist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assist-result {
+  margin: 0;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--panel-soft);
   color: var(--ink);
   font-size: 1.05rem;
   line-height: 1.55;
-}
-
-.compose-result.error {
-  color: var(--danger);
-}
-
-.compose-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.assist {
-  display: grid;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line-strong);
-}
-
-.assist-result {
-  min-height: 0;
   white-space: pre-wrap;
 }
 
 .assist-result:empty {
   display: none;
+}
+
+.assist-result.error {
+  color: var(--danger);
 }
 
 .assist-brief summary {
@@ -554,10 +568,18 @@ body.subtitle-mode .speak-button.playing {
 }
 
 .assist-brief textarea {
-  width: 100%;
-  min-height: 64px;
   margin-top: 8px;
-  box-sizing: border-box;
+}
+
+/* Paragraphs picked as the focus of a suggestion. */
+.transcript .segment {
+  cursor: pointer;
+}
+
+.segment.focused {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 2px;
 }
 
 /* ----- diagnostics drawer ----- */
@@ -826,10 +848,6 @@ body.subtitle-mode .shell::after {
     grid-template-columns: 1fr;
   }
 
-  .compose-grid {
-    grid-template-columns: 1fr;
-  }
-
   .drawer-grid {
     grid-template-columns: 1fr;
   }
@@ -878,7 +896,7 @@ body.subtitle-mode .shell::after {
     padding: 10px 12px;
   }
 
-  .compose {
+  .assist {
     padding: 0 12px 12px;
   }
 

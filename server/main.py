@@ -16,7 +16,7 @@ from server.azure_realtime import (
     build_session_update,
     normalize_target_language,
 )
-from server.compose import stream_assist_text, stream_compose_text
+from server.assist import stream_assist_text
 from server.config import get_settings
 
 logger = logging.getLogger("realtime-translator")
@@ -49,37 +49,23 @@ class TranscriptLine(BaseModel):
     text: str = Field(max_length=2000)
 
 
-class ConversationContext(BaseModel):
-    """Recent source-language subtitles and the user's meeting brief, sent by the browser."""
+class FocusLine(TranscriptLine):
+    kind: Literal["original", "translated"] = "original"
 
+
+class AssistRequest(BaseModel):
+    """Sent by the browser: clicked paragraphs, a Japanese note, recent subtitles, the brief."""
+
+    mode: Literal["answer", "ask"]
     transcript: list[TranscriptLine] = Field(default_factory=list, max_length=400)
     brief: str = Field(default="", max_length=4000)
-
-    def transcript_dicts(self) -> list[dict]:
-        return [line.model_dump() for line in self.transcript]
-
-
-class ComposeRequest(ConversationContext):
-    text: str = Field(min_length=1, max_length=4000)
+    focus: list[FocusLine] = Field(default_factory=list, max_length=10)
+    draft: str = Field(default="", max_length=4000)
 
 
-class AssistRequest(ConversationContext):
-    mode: Literal["answer", "ask"]
-
-
-def _stream_or_502(open_stream, what: str) -> StreamingResponse:
-    """Open the upstream stream before responding, so connect failures become a 502."""
-    try:
-        chunks = open_stream()
-    except Exception as error:
-        logger.error("%s failed: %r", what, error)
-        raise HTTPException(status_code=502, detail=f"{what} request failed.") from None
-    return StreamingResponse(chunks, media_type="text/plain; charset=utf-8")
-
-
-@app.post("/api/compose")
-def compose(body: ComposeRequest) -> StreamingResponse:
-    """Translate a typed message for the compose box, streaming plain text.
+@app.post("/api/assist")
+def assist(body: AssistRequest) -> StreamingResponse:
+    """Suggest how to answer, or what to ask, and stream the suggestions as plain text.
 
     Sync handler on purpose: the requests-based stream blocks, and FastAPI
     runs `def` routes (and sync iterators) in its threadpool, keeping the WS
@@ -87,40 +73,26 @@ def compose(body: ComposeRequest) -> StreamingResponse:
     connect failures still produce a 502 instead of a broken stream.
     """
     settings = get_settings()
-    text = body.text.strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Text is empty.")
-    return _stream_or_502(
-        lambda: stream_compose_text(
-            text,
-            settings.compose_serving_endpoint,
-            settings.compose_profile,
-            transcript=body.transcript_dicts(),
-            brief=body.brief,
-        ),
-        "Translation",
-    )
-
-
-@app.post("/api/assist")
-def assist(body: AssistRequest) -> StreamingResponse:
-    """Suggest how to answer, or what to ask, from the recent subtitles; streams plain text."""
-    settings = get_settings()
-    transcript = [line for line in body.transcript_dicts() if line["text"].strip()]
-    if not transcript and not body.brief.strip():
+    transcript = [line.model_dump() for line in body.transcript if line.text.strip()]
+    focus = [line.model_dump() for line in body.focus if line.text.strip()]
+    if not (transcript or focus or body.brief.strip() or body.draft.strip()):
         raise HTTPException(
-            status_code=400, detail="No subtitles or meeting brief to work from yet."
+            status_code=400, detail="No subtitles, note or meeting brief to work from yet."
         )
-    return _stream_or_502(
-        lambda: stream_assist_text(
+    try:
+        chunks = stream_assist_text(
             body.mode,
             transcript,
             body.brief,
             settings.assist_serving_endpoint,
-            settings.compose_profile,
-        ),
-        "Suggestion",
-    )
+            settings.assist_profile,
+            focus=focus,
+            draft=body.draft,
+        )
+    except Exception as error:
+        logger.error("assist failed: %r", error)
+        raise HTTPException(status_code=502, detail="Suggestion request failed.") from None
+    return StreamingResponse(chunks, media_type="text/plain; charset=utf-8")
 
 
 @app.websocket("/api/ws")

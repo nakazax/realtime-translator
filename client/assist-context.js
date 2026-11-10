@@ -1,4 +1,4 @@
-// Picks the conversation context sent to /api/compose and /api/assist.
+// Picks the conversation context sent to /api/assist.
 // Rows come from collectTranscriptRows(): { ts, time, column, kind, text }.
 // Only source-language lines ("original") are sent: translations repeat the
 // same content, and echoes were hidden as noise. The window is anchored on the
