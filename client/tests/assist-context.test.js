@@ -40,3 +40,8 @@ test("empty transcript gives no context", () => {
   assert.deepEqual(recentOriginals([]), []);
   assert.deepEqual(recentOriginals([row(1, "translated", "訳")]), []);
 });
+
+test("by default the whole conversation is sent, not just the last minutes", () => {
+  const rows = [row(1 * minute, "original", "opening remark"), row(90 * minute, "original", "latest")];
+  assert.deepEqual(recentOriginals(rows).map((r) => r.text), ["opening remark", "latest"]);
+});

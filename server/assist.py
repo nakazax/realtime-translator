@@ -10,7 +10,7 @@ A request carries:
 - focus: subtitle paragraphs the user clicked ("this is the point"), either
   source text or its machine translation
 - draft: optional Japanese note of what the user wants to say or ask
-- transcript: recent source-language subtitles, for the flow of the talk
+- transcript: source-language subtitles of the whole conversation so far
 - brief: optional meeting brief kept in the browser
 
 The subtitles carry no speaker identity, so each transcript line is labelled
@@ -27,12 +27,12 @@ from typing import Literal
 import requests
 from databricks.sdk import WorkspaceClient
 
-# Newest lines win when the transcript is longer than this.
-MAX_TRANSCRIPT_CHARS = 4000
+# The whole conversation is sent; newest lines win past this (about 3-4 hours of talk).
+MAX_TRANSCRIPT_CHARS = 200000
 
 SYSTEM_PROMPT = (
     "You are coaching a Japanese speaker during a live English business "
-    "meeting. You see the recent live subtitles, where each line is labelled "
+    "meeting. You see the live subtitles of the meeting so far, where each line is labelled "
     "by language: [EN] lines are mostly the other participants and [JA] lines "
     "mostly the user (the user's own voice is often missing). Subtitles come "
     "from speech recognition and may contain errors. The user may point at "
@@ -132,7 +132,7 @@ def build_messages(
         parts.append(f"Meeting brief (written by the user):\n{brief.strip()}")
     rendered = format_transcript(transcript)
     if rendered:
-        parts.append(f"Recent subtitles (oldest first):\n{rendered}")
+        parts.append(f"Subtitles of the conversation so far (oldest first):\n{rendered}")
     focus_text = format_focus(focus or [])
     if focus_text:
         parts.append(f"Focus (paragraphs the user pointed at):\n{focus_text}")

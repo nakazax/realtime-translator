@@ -34,9 +34,10 @@ Browser ──(same-origin WS /api/ws?target=ja)──> FastAPI ──(WS + api-
 - **Answer & ask**: click subtitle paragraphs (source or translation) to point
   at what you want to answer or ask about, optionally jot in Japanese what you
   want to say, and get 2-3 lines of English you can say as is, each with a
-  Japanese gloss (Databricks Foundation Model API, streaming). The last 5 minutes
-  of subtitles (source lines only) and an optional meeting brief kept in the
-  browser go along for context. Subtitles have no speaker identity, so English
+  Japanese gloss (Databricks Foundation Model API, streaming); the pick clears once
+  the suggestions arrive. The whole conversation so far (source lines only, the
+  newest ~200,000 characters, about 3-4 hours) and an optional meeting brief kept in the browser go
+  along for context. Subtitles have no speaker identity, so English
   lines are treated as the other side and Japanese lines as you
 
 ## Setup

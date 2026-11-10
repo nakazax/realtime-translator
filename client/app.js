@@ -830,6 +830,9 @@ async function requestAssist(mode, button) {
   try {
     await streamTextInto("/api/assist", payload, assistResult);
     assistCopy.hidden = assistResult.textContent.length === 0;
+    // The pick was for this question; left in place it would steer the next
+    // one toward an older part of the talk. Kept on failure, to retry.
+    clearFocus();
   } catch (error) {
     assistResult.textContent = error.message;
     assistResult.classList.add("error");

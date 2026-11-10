@@ -54,10 +54,11 @@ class FocusLine(TranscriptLine):
 
 
 class AssistRequest(BaseModel):
-    """Sent by the browser: clicked paragraphs, a Japanese note, recent subtitles, the brief."""
+    """Sent by the browser: clicked paragraphs, a Japanese note, the subtitles so far, the brief."""
 
     mode: Literal["answer", "ask"]
-    transcript: list[TranscriptLine] = Field(default_factory=list, max_length=400)
+    # The whole conversation: the client caps it at about 200,000 characters.
+    transcript: list[TranscriptLine] = Field(default_factory=list, max_length=20000)
     brief: str = Field(default="", max_length=4000)
     focus: list[FocusLine] = Field(default_factory=list, max_length=10)
     draft: str = Field(default="", max_length=4000)
