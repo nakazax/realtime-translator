@@ -11,6 +11,7 @@ import {
   SILENT_FRAME_PEAK,
 } from "/audio-playback.js";
 import { buildTranscriptCsv, transcriptFileStamp } from "/transcript-export.js";
+import { recentOriginals } from "/assist-context.js";
 import { isEchoOf, isStillEchoOf } from "/echo-detect.js";
 import { captureModeAvailability, resolveCaptureMode } from "/device-caps.js";
 
@@ -55,6 +56,12 @@ const composeInput = document.querySelector("#composeInput");
 const composeButton = document.querySelector("#composeButton");
 const composeResult = document.querySelector("#composeResult");
 const composeCopy = document.querySelector("#composeCopy");
+const assistAnswer = document.querySelector("#assistAnswer");
+const assistAsk = document.querySelector("#assistAsk");
+const assistResult = document.querySelector("#assistResult");
+const assistCopy = document.querySelector("#assistCopy");
+const meetingBrief = document.querySelector("#meetingBrief");
+const assistBriefDrawer = document.querySelector("#assistBriefDrawer");
 const statusDot = document.querySelector("#statusDot");
 const statusText = document.querySelector("#statusText");
 const inputMeter = document.querySelector("#inputMeter");
@@ -654,17 +661,72 @@ composeInput.addEventListener("keydown", (event) => {
   }
 });
 
-composeCopy.addEventListener("click", async () => {
+bindCopyButton(composeCopy, composeResult, "compose.copy");
+bindCopyButton(assistCopy, assistResult, "assist.copy");
+
+function bindCopyButton(button, source, logName) {
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      button.textContent = "Copied!";
+      setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1200);
+    } catch (error) {
+      logEvent(logName, error.message);
+    }
+  });
+}
+
+// The meeting brief stays in this browser only; the server gets it per request.
+const MEETING_BRIEF_KEY = "realtime-translator.meetingBrief";
+try {
+  meetingBrief.value = localStorage.getItem(MEETING_BRIEF_KEY) ?? "";
+} catch {
+  // storage blocked (private mode): the brief just won't persist
+}
+if (meetingBrief.value) {
+  assistBriefDrawer.open = true;
+}
+meetingBrief.addEventListener("input", () => {
   try {
-    await navigator.clipboard.writeText(composeResult.textContent);
-    composeCopy.textContent = "Copied!";
-    setTimeout(() => {
-      composeCopy.textContent = "Copy";
-    }, 1200);
-  } catch (error) {
-    logEvent("compose.copy", error.message);
+    localStorage.setItem(MEETING_BRIEF_KEY, meetingBrief.value);
+  } catch {
+    // ignore, as above
   }
 });
+
+// Recent source-language subtitles plus the brief, for /api/compose and /api/assist.
+function conversationContext() {
+  return {
+    transcript: recentOriginals(collectTranscriptRows()),
+    brief: meetingBrief.value.trim(),
+  };
+}
+
+// POST JSON and render the streamed plain-text answer into `target` as it arrives.
+async function streamTextInto(url, payload, target) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => null))?.detail;
+    throw new Error(typeof detail === "string" ? detail : `HTTP ${response.status}`);
+  }
+  target.textContent = "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    target.textContent += decoder.decode(value, { stream: true });
+  }
+  target.textContent += decoder.decode();
+}
 
 async function composeTranslate() {
   const text = composeInput.value.trim();
@@ -676,27 +738,7 @@ async function composeTranslate() {
   composeResult.classList.remove("error");
   composeCopy.hidden = true;
   try {
-    const response = await fetch("/api/compose", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
-    if (!response.ok) {
-      const detail = (await response.json().catch(() => null))?.detail;
-      throw new Error(detail ?? `HTTP ${response.status}`);
-    }
-    // The server streams plain text chunks; render them as they arrive.
-    composeResult.textContent = "";
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      composeResult.textContent += decoder.decode(value, { stream: true });
-    }
-    composeResult.textContent += decoder.decode();
+    await streamTextInto("/api/compose", { text, ...conversationContext() }, composeResult);
     composeCopy.hidden = composeResult.textContent.length === 0;
   } catch (error) {
     composeResult.textContent = error.message;
@@ -706,6 +748,54 @@ async function composeTranslate() {
   } finally {
     composeButton.disabled = false;
     composeButton.textContent = "→ English";
+  }
+}
+
+// ----- assist (answer / question suggestions via /api/assist) -----
+
+const ASSIST_BUTTONS = [
+  { button: assistAnswer, mode: "answer" },
+  { button: assistAsk, mode: "ask" },
+];
+
+for (const { button, mode } of ASSIST_BUTTONS) {
+  button.addEventListener("click", () => {
+    void requestAssist(mode, button);
+  });
+}
+
+async function requestAssist(mode, button) {
+  if (ASSIST_BUTTONS.some((entry) => entry.button.disabled)) {
+    return;
+  }
+  const context = conversationContext();
+  if (context.transcript.length === 0 && !context.brief) {
+    assistResult.textContent =
+      "まだ字幕がありません。会話が始まってから押すか、「会議の前提」を書いてください。";
+    assistResult.classList.add("error");
+    assistCopy.hidden = true;
+    return;
+  }
+  const label = button.textContent;
+  for (const entry of ASSIST_BUTTONS) {
+    entry.button.disabled = true;
+  }
+  button.textContent = "Thinking…";
+  assistResult.classList.remove("error");
+  assistResult.textContent = "…";
+  assistCopy.hidden = true;
+  try {
+    await streamTextInto("/api/assist", { mode, ...context }, assistResult);
+    assistCopy.hidden = assistResult.textContent.length === 0;
+  } catch (error) {
+    assistResult.textContent = error.message;
+    assistResult.classList.add("error");
+    logEvent("assist", error.message);
+  } finally {
+    for (const entry of ASSIST_BUTTONS) {
+      entry.button.disabled = false;
+    }
+    button.textContent = label;
   }
 }
 

@@ -8,3 +8,6 @@ env:
     value: "gpt-realtime-whisper"
   - name: AZURE_OPENAI_TRANSLATE_DEPLOYMENT
     value: "gpt-realtime-translate"
+  # Answer / question suggestions (/api/assist). Needs CAN_QUERY on the app (resource assist-endpoint).
+  - name: ASSIST_SERVING_ENDPOINT
+    value: "databricks-claude-sonnet-5-5"

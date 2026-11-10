@@ -26,7 +26,10 @@ OpenAIの
   After pause (話者が黙ったのを検知して自動でまとめて読み上げ、逐次通訳風)
 - **エコー抑制**: 同言語で復唱されただけの段落 (en→en等) を自動判定して非表示・読み上げ対象外に
 - **履歴**: Stop→Startで字幕を保持 (区切り線入り)。Clearで全消去、CSVエクスポート (Excel日本語対応)
-- **発言を組み立てる**: 日本語で下書き→自然な話し言葉の英語に変換 (Databricks基盤モデルAPI、ストリーミング)
+- **発言を組み立てる**: 日本語で下書き→自然な話し言葉の英語に変換 (Databricks基盤モデルAPI、ストリーミング)。直近の字幕も踏まえて訳す
+- **答え方と質問の提案**: 直近5分の字幕 (原文のみ) と、ブラウザに保存する「会議の前提」から、
+  相手の質問への答え方や次にするとよい質問を、そのまま言える英文と日本語の意味で出す。
+  字幕に話者の区別はないので、英語の発言を相手、日本語の発言を自分とみなす
 
 ## セットアップ
 
@@ -51,7 +54,8 @@ COMPOSE_PROFILE=<databricks-cli-profile> .venv/bin/python -m server   # http://l
 `COMPOSE_PROFILE` は発言ボックス (`/api/compose`、基盤モデルAPI) が使う
 Databricks CLIプロファイル名です。必要なのはローカルのみで、Databricks Apps上では
 サービスプリンシパルの認証情報が自動で使われます。エンドポイントの既定は
-`databricks-claude-haiku-4-5` (`COMPOSE_SERVING_ENDPOINT` で変更可)。
+`databricks-claude-haiku-4-5` (`COMPOSE_SERVING_ENDPOINT` で変更可)。答え方と質問の提案
+(`/api/assist`) は `databricks-claude-sonnet-5-5` (`ASSIST_SERVING_ENDPOINT` で変更可、`app.yaml` でも指定)。
 
 手動テスト: 別タブで `scripts/fixtures/source.html` を開く (英語スピーチを
 ループ再生)、アプリでBrowser tabキャプチャを選び、そのタブを音声共有付きで選択。
@@ -90,14 +94,15 @@ databricks secrets put-secret realtime-translator azure-openai-api-key \
 databricks apps create -p $PROFILE --json '{"name":"'$APP'","resources":[
   {"name":"azure-openai-api-key","secret":{"scope":"realtime-translator","key":"azure-openai-api-key","permission":"READ"}},
   {"name":"azure-openai-endpoint","secret":{"scope":"realtime-translator","key":"azure-openai-endpoint","permission":"READ"}},
-  {"name":"compose-endpoint","serving_endpoint":{"name":"databricks-claude-haiku-4-5","permission":"CAN_QUERY"}}]}'
+  {"name":"compose-endpoint","serving_endpoint":{"name":"databricks-claude-haiku-4-5","permission":"CAN_QUERY"}},
+  {"name":"assist-endpoint","serving_endpoint":{"name":"databricks-claude-sonnet-5-5","permission":"CAN_QUERY"}}]}'
 
 # リリースのたび (syncは.gitignoreを尊重するので.env/.venvはローカルに残る)
 databricks sync . $WS_PATH -p $PROFILE
 databricks apps deploy $APP --source-code-path $WS_PATH -p $PROFILE
 ```
 
-`compose-endpoint` リソースは、発言ボックスが使う基盤モデルAPIエンドポイントへの
+`compose-endpoint` と `assist-endpoint` リソースは、発言ボックスと提案ボタンが使う基盤モデルAPIエンドポイントへの
 CAN_QUERYをアプリのサービスプリンシパルに付与します。
 
 Azureリソースを再作成したときは、新しい `.env` の値で `put-secret` を2回
@@ -133,8 +138,8 @@ launchdやcronで動かしてください。`--check` は確認だけを行い�
 出力がOpenAIに渡らないこと、基盤モデルの学習に使われないこと、モデルがステートレス
 であること (モデル内に入出力が保存されない) を明記しています。不正利用監視のために
 サンプルが保存される場合があります (監視変更が承認されたサブスクリプションを除く)。
-発言ボックスの文章はAzureではなくDatabricksワークスペースの基盤モデルAPIで処理
-されます。最新の規約は
+発言ボックスの文章と、発言ボックスや提案ボタンが一緒に送る直近の字幕と会議の前提は、
+AzureではなくDatabricksワークスペースの基盤モデルAPIで処理されます。最新の規約は
 [Data, privacy, and security for Foundry Models sold by Azure](https://learn.microsoft.com/azure/foundry/responsible-ai/openai/data-privacy)
 を参照してください。
 
@@ -142,7 +147,7 @@ launchdやcronで動かしてください。`--check` は確認だけを行い�
 
 | パス | 役割 |
 |---|---|
-| `server/` | FastAPIバックエンド: 静的配信、`/api/config`、`/api/ws` プロキシ、`/api/compose` |
+| `server/` | FastAPIバックエンド: 静的配信、`/api/config`、`/api/ws` プロキシ、`/api/compose`、`/api/assist` |
 | `client/` | Vanilla JSフロントエンド (ビルド不要)、OpenAIデモからの移植 |
 | `infra/setup.sh` | Azureリソース + モデルデプロイのプロビジョニング |
 | `infra/heal.sh` | 定期削除でAzureリソースが消えたときの再作成と再デプロイ |

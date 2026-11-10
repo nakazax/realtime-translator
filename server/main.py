@@ -3,6 +3,7 @@ import json
 import logging
 import mimetypes
 from pathlib import Path
+from typing import Literal
 
 import websockets
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -15,7 +16,7 @@ from server.azure_realtime import (
     build_session_update,
     normalize_target_language,
 )
-from server.compose import stream_compose_text
+from server.compose import stream_assist_text, stream_compose_text
 from server.config import get_settings
 
 logger = logging.getLogger("realtime-translator")
@@ -43,8 +44,37 @@ async def get_config() -> dict:
     }
 
 
-class ComposeRequest(BaseModel):
+class TranscriptLine(BaseModel):
+    time: str = Field(default="", max_length=16)
+    text: str = Field(max_length=2000)
+
+
+class ConversationContext(BaseModel):
+    """Recent source-language subtitles and the user's meeting brief, sent by the browser."""
+
+    transcript: list[TranscriptLine] = Field(default_factory=list, max_length=400)
+    brief: str = Field(default="", max_length=4000)
+
+    def transcript_dicts(self) -> list[dict]:
+        return [line.model_dump() for line in self.transcript]
+
+
+class ComposeRequest(ConversationContext):
     text: str = Field(min_length=1, max_length=4000)
+
+
+class AssistRequest(ConversationContext):
+    mode: Literal["answer", "ask"]
+
+
+def _stream_or_502(open_stream, what: str) -> StreamingResponse:
+    """Open the upstream stream before responding, so connect failures become a 502."""
+    try:
+        chunks = open_stream()
+    except Exception as error:
+        logger.error("%s failed: %r", what, error)
+        raise HTTPException(status_code=502, detail=f"{what} request failed.") from None
+    return StreamingResponse(chunks, media_type="text/plain; charset=utf-8")
 
 
 @app.post("/api/compose")
@@ -60,16 +90,37 @@ def compose(body: ComposeRequest) -> StreamingResponse:
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Text is empty.")
-    try:
-        chunks = stream_compose_text(
-            text, settings.compose_serving_endpoint, settings.compose_profile
-        )
-    except Exception as error:
-        logger.error("compose translation failed: %r", error)
+    return _stream_or_502(
+        lambda: stream_compose_text(
+            text,
+            settings.compose_serving_endpoint,
+            settings.compose_profile,
+            transcript=body.transcript_dicts(),
+            brief=body.brief,
+        ),
+        "Translation",
+    )
+
+
+@app.post("/api/assist")
+def assist(body: AssistRequest) -> StreamingResponse:
+    """Suggest how to answer, or what to ask, from the recent subtitles; streams plain text."""
+    settings = get_settings()
+    transcript = [line for line in body.transcript_dicts() if line["text"].strip()]
+    if not transcript and not body.brief.strip():
         raise HTTPException(
-            status_code=502, detail="Translation request failed."
-        ) from None
-    return StreamingResponse(chunks, media_type="text/plain; charset=utf-8")
+            status_code=400, detail="No subtitles or meeting brief to work from yet."
+        )
+    return _stream_or_502(
+        lambda: stream_assist_text(
+            body.mode,
+            transcript,
+            body.brief,
+            settings.assist_serving_endpoint,
+            settings.compose_profile,
+        ),
+        "Suggestion",
+    )
 
 
 @app.websocket("/api/ws")

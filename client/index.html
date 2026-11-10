@@ -226,6 +226,25 @@
               Copy
             </button>
           </div>
+          <div class="assist">
+            <div class="compose-actions">
+              <button id="assistAnswer" type="button"
+                      data-tip="直近5分の字幕から、相手の質問への答え方を提案">💬 答え方 / How to answer</button>
+              <button id="assistAsk" type="button"
+                      data-tip="直近5分の字幕から、次にするとよい質問を提案">❓ 質問 / What to ask</button>
+              <button id="assistCopy" type="button" class="secondary" hidden>Copy</button>
+            </div>
+            <p id="assistResult" class="compose-result assist-result" aria-live="polite"></p>
+            <details class="assist-brief" id="assistBriefDrawer">
+              <summary>会議の前提 / Meeting brief</summary>
+              <textarea
+                id="meetingBrief"
+                rows="3"
+                maxlength="4000"
+                placeholder="議題、自分の立場、相手、扱う製品など。提案と翻訳の参考にします (このブラウザにだけ保存)"
+              ></textarea>
+            </details>
+          </div>
         </div>
       </details>
 
@@ -279,7 +298,13 @@
               <strong>発言を組み立てる</strong> 自分が英語で質問・コメントしたいときの下書き用。
               日本語を書いて「→ English」を押すと自然な話し言葉の英語になります
               (Cmd/Ctrl+Enterでも翻訳)。Copyでクリップボードへ。翻訳セッションとは独立に
-              いつでも使えます。
+              いつでも使えます。字幕があれば直近のやりとりも踏まえて訳します。
+            </li>
+            <li>
+              <strong>答え方 / 質問</strong> 直近5分の字幕 (原文のみ) と「会議の前提」をもとに、
+              相手の質問への答え方や、次にするとよい質問を、そのまま言える英文と日本語の意味で
+              2〜3案出します。字幕に話者の区別はないので、英語の発言を相手、日本語の発言を自分とみなします。
+              「会議の前提」には議題や自分の立場を書いておくと案が具体的になります (このブラウザにだけ保存)。
             </li>
             <li>
               <strong>字幕の履歴</strong> Stop→Startしても字幕は消えません (区切り線が入ります)。
@@ -305,8 +330,8 @@
               内容を記録しません)。字幕と音声はこのブラウザ内にのみあり、ページを閉じると
               消えます (Exportした場合を除く)。音声はAzure OpenAIがリアルタイムに処理し、
               Microsoftは入力・出力をモデルの学習に使わないことを明記しています。
-              「発言を組み立てる」の文章はDatabricksワークスペースの基盤モデルAPIで
-              処理されます。Azure側の取り扱いの詳細は
+              「発言を組み立てる」の文章と、答え方・質問のために送る直近の字幕と会議の前提は、
+              Databricksワークスペースの基盤モデルAPIで処理されます。Azure側の取り扱いの詳細は
               <a
                 href="https://learn.microsoft.com/azure/foundry/responsible-ai/openai/data-privacy"
                 target="_blank"

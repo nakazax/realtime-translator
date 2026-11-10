@@ -527,7 +527,37 @@ body.subtitle-mode .speak-button.playing {
 
 .compose-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.assist {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-strong);
+}
+
+.assist-result {
+  min-height: 0;
+  white-space: pre-wrap;
+}
+
+.assist-result:empty {
+  display: none;
+}
+
+.assist-brief summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.assist-brief textarea {
+  width: 100%;
+  min-height: 64px;
+  margin-top: 8px;
+  box-sizing: border-box;
 }
 
 /* ----- diagnostics drawer ----- */
