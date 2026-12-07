@@ -114,6 +114,11 @@ databricks apps deploy $APP --source-code-path $WS_PATH -p $PROFILE
 The `assist-endpoint` resource grants the app's service principal CAN_QUERY on
 the Foundation Model API endpoint used by the answer & ask buttons.
 
+`requirements.txt` lists only the direct dependencies, as lower bounds. Keep it
+that way instead of a fully pinned lock: Databricks Apps installs with
+Databricks-managed constraints that raise the minimum version of some packages
+over time, and an exact pin below such a minimum makes every deploy fail.
+
 After recreating the Azure resource, re-run the two `put-secret` commands
 with the new `.env` values, then deploy again. `app.yaml` needs no edits.
 

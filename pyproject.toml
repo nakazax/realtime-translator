@@ -3,13 +3,14 @@ name = "realtime-translator"
 version = "0.1.0"
 description = "Realtime translation web app on Azure AI Foundry realtime models"
 requires-python = ">=3.11"
+# Keep in sync with requirements.txt (what Databricks Apps installs); see the note there.
 dependencies = [
-    "fastapi>=0.115",
-    "uvicorn[standard]>=0.30",
-    "websockets>=14.0",
-    "pydantic-settings>=2.4",
-    "databricks-sdk>=0.40",
-    "requests>=2.31",
+    "fastapi>=0.136.3",
+    "uvicorn[standard]>=0.48.0",
+    "websockets>=16.0",
+    "pydantic-settings>=2.14.1",
+    "databricks-sdk>=0.116.0",
+    "requests>=2.34.2",
 ]
 
 [project.optional-dependencies]

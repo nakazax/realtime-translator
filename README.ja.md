@@ -103,6 +103,12 @@ databricks apps deploy $APP --source-code-path $WS_PATH -p $PROFILE
 `assist-endpoint` リソースは、答え方と質問のボタンが使う基盤モデルAPIエンドポイントへの
 CAN_QUERYをアプリのサービスプリンシパルに付与します。
 
+`requirements.txt` には直接使うパッケージだけを記載し、バージョンは下限 (`>=`) のみを指定しています。
+`requirements.txt` を、全パッケージのバージョンを固定したロックファイルで置き換えないでください。
+Databricks Appsは、Databricksが管理するバージョン制約を付けてパッケージをインストールします。
+この制約は一部のパッケージの最低バージョンを随時引き上げるため、それより低い
+バージョンに固定していると、デプロイが毎回失敗します。
+
 Azureリソースを再作成したときは、新しい `.env` の値で `put-secret` を2回
 やり直して再デプロイするだけです。`app.yaml` の編集は不要です。
 
